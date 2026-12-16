@@ -32,11 +32,14 @@ Ui.Panel {
     readonly property string day: Dates.key(selected)
     property var snapshot: ({})
     property string loadedFrom: ""
-    readonly property var calendars: snapshot.calendars || []
-    readonly property var writable: calendars.filter(c => c.selected && c.write)
+    readonly property var accounts: snapshot.accounts || []
+    readonly property var active: accounts.filter(a => a.enabled && !a.error)
+    readonly property int failed: accounts.filter(a => !!a.error).length
+    readonly property var writable: Dates.writable(accounts)
+    readonly property bool hasSelection: active.some(a => (a.calendars || []).some(c => c.selected))
     readonly property var days: Dates.index(loadedFrom === startKey ? snapshot.events || [] : [],first)
     readonly property var rows: Dates.agenda(days,selected)
-    readonly property var pending: rows.filter(v => v.event && v.event.reply && (!v.event.response || v.event.response === "needs-action"))
+    readonly property var pending: Dates.requests(rows)
     property string page: "agenda"
     property var detail: ({})
     property string problem: ""
@@ -48,7 +51,7 @@ Ui.Panel {
     property string requestedFrom: ""
     property string operation: ""
     readonly property bool browsing: page === "agenda" || page === "requests"
-    readonly property bool connected: !!snapshot.account
+    readonly property bool connected: accounts.length>0
     readonly property bool hasAccess: connected && !problem && !busy && loadedFrom === startKey && !preview
 
     Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
@@ -88,7 +91,15 @@ Ui.Panel {
         selected = d
         if (loadedFrom!==startKey) sync()
     }
-    function showEvent(e) { detail=e; page="details" }
+    function showEvent(e) {
+        if (busy || !accounts[e.source]) return
+        detail=Object.assign({},e,{owner:accounts[e.source]})
+        page="details"
+    }
+    function act(op,owner,params) {
+        if (!owner || !owner.key || busy || preview) return
+        run(op,Dates.scoped(owner,params))
+    }
     function signIn(method) {
         if (preview || (method!=="oauth" && method!=="app")) return
         close()
@@ -96,18 +107,19 @@ Ui.Panel {
     }
     function webmail() {
         if (preview) return
-        if (!snapshot.webmail) {
+        var origin=detail.owner && detail.owner.webmail || snapshot.webmail
+        if (!origin) {
             if (!opened) { launchAfterSync=true; open() }
             else page="sources"
             return
         }
-        var url=snapshot.webmail + "/calendar/agenda/" + day
+        var url=origin + "/calendar/agenda/" + day
         if (/^https:\/\/[^/?#@\s]+\/calendar\/agenda\/\d{4}-\d\d-\d\d$/.test(url)) {
             close()
             Quickshell.execDetached(["omarchy-launch-webapp",url])
         }
     }
-    function sync() { run("sync",{}) }
+    function sync(discover) { run("sync",{discover:discover===true}) }
     function run(op,params) {
         if (preview) {
             if (op!=="sync") return
@@ -121,8 +133,7 @@ Ui.Panel {
         if (busy) { if (op==="sync") again=true; return }
         requestedFrom=startKey
         operation=op
-        var payload=Object.assign({op:op,from:startKey,profile:snapshot.profile,key:snapshot.key,
-            account:snapshot.account,state:snapshot.state},params)
+        var payload=Object.assign({op:op,from:startKey},params)
         request=JSON.stringify(payload)
         busy=true
         worker.stdinEnabled=true
@@ -135,7 +146,6 @@ Ui.Panel {
         request=""
         if (!opened) {snapshot={}; again=false; launchAfterSync=false; return}
         if (output.error) {
-            if (output.profiles && !connected) snapshot=output
             problem=output.error
             if (output.written || operation==="remove" || operation==="reply") page="agenda"
         } else {
@@ -145,7 +155,7 @@ Ui.Panel {
             loadedFrom=requestedFrom
             if (output.written) page="agenda"
             if (output.setup) page="sources"
-            if (operation==="profile") page="sources"
+            if (output.written && accounts.some(a => a.written && a.error)) problem=strings.t("savedRefresh")
         }
         if (launchAfterSync) {
             launchAfterSync=false

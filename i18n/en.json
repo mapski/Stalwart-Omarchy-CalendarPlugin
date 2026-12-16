@@ -1,4 +1,7 @@
 {
+  "accounts": "%1 accounts", "overlap": "Overlaps", "unavailable": "%1 unavailable · Check Calendars",
+  "savedRefresh": "Change saved. Refresh to see the latest calendar.", "noSender": "Choose an account with a meeting identity or clear the guests.",
+  "preferred": "Default for new events", "colour": "Change calendar colour", "noBooks": "No readable calendars",
   "display":"Display", "year":"Year", "life":"Life", "born":"Birth year", "expectancy":"Life expectancy", "monday":"Monday first", "sunday":"Sunday first", "automatic":"Automatic refresh", "manual":"Manual refresh", "timeZone":"Time zone",
   "timeout": "No response. Check the connection and refresh.",
   "clockTip": "Open calendar · Right-click for formats · Middle-click for time zone",

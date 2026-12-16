@@ -45,11 +45,21 @@ impl Client {
         }
         bail!("JMAP discovery redirected too often")
     }
-    pub fn batch(&self) -> usize {
-        self.session["capabilities"][CORE]["maxObjectsInGet"]
+}
+
+pub trait Session: Jmap {
+    fn session(&self) -> &Value;
+    fn batch(&self) -> usize {
+        self.session()["capabilities"][CORE]["maxObjectsInGet"]
             .as_u64()
             .unwrap_or(50)
             .clamp(1, 128) as usize
+    }
+}
+
+impl Session for Client {
+    fn session(&self) -> &Value {
+        &self.session
     }
 }
 

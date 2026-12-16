@@ -4,6 +4,7 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui as Ui
+import "Dates.js" as Dates
 
 ColumnLayout {
     id: root
@@ -11,11 +12,13 @@ ColumnLayout {
     readonly property var words: panel.labels
     property bool allDay: false
     property bool review: false
+    property var owner: panel.writable.find(a => a.default) || null
+    readonly property var books: owner ? owner.calendars.filter(c => c.selected && c.write) : []
     property int destination: 0
     readonly property bool inviting: !!guests.text.trim()
-    readonly property bool valid: !!title.text.trim() && panel.writable.length>0 &&
+    readonly property bool valid: !!title.text.trim() && !!books[destination] &&
         (allDay || (/^([01]\d|2[0-3]):[0-5]\d$/.test(time.text) && duration.acceptableInput)) &&
-        (!inviting || !!panel.snapshot.sender)
+        (!inviting || !!owner.sender)
     spacing: Style.space(12)
     RowLayout {
         Layout.fillWidth: true
@@ -77,7 +80,7 @@ ColumnLayout {
                 placeholderText:root.words.t("place")
                 readOnly: root.review
             }
-            Ink { text:root.words.t("destination"); font.bold:true }
+            Ink { text:root.words.t("account"); font.bold:true }
             Flow {
                 width: parent.width
                 enabled: !root.review
@@ -85,10 +88,32 @@ ColumnLayout {
                 Repeater {
                     model: root.panel.writable
                     Action {
+                        required property var modelData
+                        selected: !!root.owner && modelData.key===root.owner.key && modelData.id===root.owner.id
+                        text: Dates.literal(modelData.name)
+                        width: Math.min(implicitWidth,form.width)
+                        onClicked: {
+                            root.destination=0
+                            root.owner=modelData
+                        }
+                    }
+                }
+            }
+            Ink { text:root.words.t("destination"); font.bold:true; visible: !!root.owner }
+            Flow {
+                width: parent.width
+                enabled: !root.review
+                spacing: Style.space(4)
+                Repeater {
+                    model: root.books
+                    Action {
                         required property int index
                         required property var modelData
                         selected: index===root.destination
-                        text: String(modelData.name).replace(/</g,"‹").replace(/>/g,"›")
+                        text: Dates.literal(modelData.name)
+                        iconText: "●"
+                        accent: modelData.color || Commons.Color.accent
+                        foreground: accent
                         width: Math.min(implicitWidth,form.width)
                         onClicked:root.destination=index
                     }
@@ -99,12 +124,12 @@ ColumnLayout {
                 width: parent.width
                 maximumLength: 512
                 placeholderText:root.words.t("guests")
-                visible: !root.review && !!root.panel.snapshot.sender
+                visible: !root.review && (!!(root.owner && root.owner.sender) || root.inviting)
             }
             Ink {
                 width: parent.width
                 visible: root.inviting
-                text: root.words.t("from").arg(root.panel.snapshot.sender||"")
+                text: root.owner && root.owner.sender ? root.words.t("from").arg(root.owner.sender) : root.words.t("noSender")
                 wrapMode:Text.Wrap
             }
             Ink {
@@ -123,8 +148,8 @@ ColumnLayout {
             enabled: root.valid && root.panel.hasAccess
             onClicked: {
                 if (root.inviting && !root.review) {root.review=true; return}
-                root.panel.run("create",{day:root.panel.day,title:title.text,time:time.text,minutes:Number(duration.text),
-                    calendar:root.panel.writable[root.destination].id,place:place.text,allDay:root.allDay,
+                root.panel.act("create",root.owner,{day:root.panel.day,title:title.text,time:time.text,minutes:Number(duration.text),
+                    calendar:root.books[root.destination].id,place:place.text,allDay:root.allDay,
                     guests:guests.text,confirmed:root.review})
             }
         }

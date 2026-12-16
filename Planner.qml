@@ -26,7 +26,7 @@ FocusScope {
         else if (key===Qt.Key_W) panel.toggleWeek()
         else if (key===Qt.Key_R) panel.sync()
         else if (key===Qt.Key_C) panel.page="sources"
-        else if (key===Qt.Key_N && panel.writable.length>0) panel.page="create"
+        else if (key===Qt.Key_N && !panel.busy && !panel.problem && panel.writable.length>0) panel.page="create"
         else if (key===Qt.Key_Tab || key===Qt.Key_Backtab) panel.switchPanel(key===Qt.Key_Backtab?-1:1)
         else return
         event.accepted=true
@@ -88,17 +88,19 @@ FocusScope {
                 text: "󰑐"
                 tooltipText: view.words.t("refresh")
                 enabled: !view.panel.busy && !view.panel.preview && (view.panel.browsing || view.panel.page==="sources" || !!view.panel.problem)
-                onClicked: {view.panel.page="agenda"; view.panel.sync()}
+                onClicked: {if (view.panel.page!=="sources") view.panel.page="agenda"; view.panel.sync(true)}
             }
             Ink {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 font.pixelSize: typeScale.bodySmall
-                color: view.panel.problem ? Commons.Color.urgent : view.surface.text
+                color: view.panel.problem || view.panel.failed ? Commons.Color.urgent : view.surface.text
                 opacity: view.panel.problem ? 1 : 0.8
                 text: view.panel.preview ? view.words.t("preview") : view.panel.busy ? view.words.t("syncing") :
-                    view.panel.problem || (view.panel.connected ? view.words.t("synced").arg(view.panel.timestamp) +
-                    (view.narrow ? "" : "  ·  "+view.panel.snapshot.zone) : view.words.t("setup"))
+                    view.panel.problem || (view.panel.failed ? view.words.t("unavailable").arg(view.panel.failed) :
+                    !view.panel.connected ? view.words.t("setup") : !view.panel.hasSelection ? view.words.t("pick") :
+                    view.words.t("synced").arg(view.panel.timestamp) + (view.narrow ? "" : "  ·  " +
+                    (view.panel.active.length>1 ? view.words.t("accounts").arg(view.panel.active.length) : view.panel.snapshot.zone)))
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
             }

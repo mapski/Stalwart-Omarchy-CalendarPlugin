@@ -51,6 +51,7 @@ ColumnLayout {
             required property var modelData
             readonly property bool header: !!modelData.header
             readonly property var appointment: modelData.event || ({})
+            readonly property var owner: root.panel.accounts[appointment.source]
             readonly property bool needsReply: !!appointment.reply && (!appointment.response || appointment.response==="needs-action")
             width: list.width
             height: Style.space(header?34:57)
@@ -110,7 +111,9 @@ ColumnLayout {
                         }
                         Ink {
                             width: parent.width
-                            text: [root.requests ? row.modelData.date.toLocaleDateString(root.panel.locale,"MMM d") : "",row.appointment.name,row.appointment.location || row.appointment.host].filter(Boolean).join("  ·  ")
+                            text: [root.requests ? row.modelData.date.toLocaleDateString(root.panel.locale,"MMM d") : "",
+                                root.panel.accounts.length>1 ? Dates.sourceLabel(root.panel.accounts,row.owner) : "",
+                                row.appointment.name,row.appointment.overlap ? root.words.t("overlap") : row.appointment.location || row.appointment.host].filter(Boolean).join("  ·  ")
                             font.pixelSize: typeScale.bodySmall
                             opacity: 0.75
                         }
@@ -124,6 +127,7 @@ ColumnLayout {
                 }
                 MouseArea {
                     id: hit
+                    enabled: !root.panel.busy
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
@@ -147,7 +151,8 @@ ColumnLayout {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 text: root.panel.busy ? root.words.t("syncing") : root.panel.problem ? root.panel.problem :
-                    !root.panel.connected ? root.words.t("setup") : !root.panel.calendars.some(c => c.selected) ? root.words.t("pick") :
+                    !root.panel.connected ? root.words.t("setup") : !root.panel.hasSelection ?
+                    (root.panel.failed ? root.words.t("unavailable").arg(root.panel.failed) : root.words.t("pick")) :
                     root.words.t(root.requests?"none":"empty")
             }
             Action {

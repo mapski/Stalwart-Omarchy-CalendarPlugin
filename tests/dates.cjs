@@ -43,3 +43,25 @@ test("markup cannot reach the bar or an automatic text renderer",()=>{
         assert.doesNotMatch(text,/tooltipText:.*(modelData|appointment|snapshot)/)
     }
 })
+test("combined requests show each occurrence once even over midnight or with repeated ids",()=>{
+    const start=new Date(2026,11,13)
+    const first={day:"2026-12-13",last:"2026-12-14",id:"1",reply:true,source:0,color:"#112233"}
+    const other={...first,source:1,color:"#334455",response:"needs-action"}
+    const rows=d.agenda(d.index([first,other,{...other,response:"accepted"},{...other,reply:false}],start),start)
+    assert.deepEqual(d.requests(rows).map(r=>r.event),[first,other])
+    assert.deepEqual(d.dots([first,other]),["#112233","#334455"])
+})
+test("a captured destination survives account reordering and filters out inaccessible books",()=>{
+    const home={profile:"Home",key:"a",id:"1",state:"x",sender:"a@example.org",enabled:true,
+        calendars:[{id:"book",write:true,selected:true}]}
+    const office={...home,key:"b",profile:"Work",state:"y",sender:"b@example.org"}
+    const accounts=[home,office,{...home,enabled:false},{...office,error:"offline"},
+        {...home,calendars:[{write:false,selected:true},{write:true,selected:false}]}]
+    assert.deepEqual(d.writable(accounts),[home,office])
+    const picked=accounts[1]
+    accounts.reverse()
+    assert.deepEqual(d.scoped(picked,{id:"5",calendar:"book",profile:"Home"}),{
+        id:"5",profile:"Work",key:"b",account:"1",calendar:"book",state:"y",sender:"b@example.org"})
+    assert.equal(d.sourceLabel([home,office],home),"Home")
+    assert.equal(d.sourceLabel([home,{...home,id:"2",name:"Shared"}],{...home,id:"2",name:"Shared"}),"Shared")
+})

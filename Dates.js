@@ -19,7 +19,11 @@ function index(events,begin) {
     for (var i=0;i<49;i++) days[key(add(begin,i))]=[]
     for (var j=0;j<events.length;j++) {
         var e=events[j]
-        for(var day in days) if (day>=e.day && day<=e.last) days[day].push(e)
+        if (e.day===e.last) {
+            if (days[e.day]) days[e.day].push(e)
+        } else {
+            for(var day in days) if (day>=e.day && day<=e.last) days[day].push(e)
+        }
     }
     return days
 }
@@ -64,3 +68,28 @@ function startDay(value,locale) {
     return n<0?locale%7:n
 }
 if (typeof module !== "undefined") Object.assign(module.exports,{formats,progress,startDay})
+
+// The account reference is captured when a detail or editor opens. Never resolve a
+// pending action through a newly sorted list or the preferred sign-in.
+function scoped(owner, params) {
+    return Object.assign({},params,{profile:owner.profile,key:owner.key,account:owner.id,
+        state:owner.state,sender:owner.sender})
+}
+function writable(accounts) {
+    return accounts.filter(a => a.enabled && !a.error &&
+        (a.calendars || []).some(c => c.selected && c.write))
+}
+function requests(rows) {
+    var seen=new Set()
+    return rows.filter(row => {
+        var e=row.event
+        if (!e || !e.reply || (e.response && e.response!=="needs-action") || seen.has(e)) return false
+        seen.add(e)
+        return true
+    })
+}
+function sourceLabel(accounts,owner) {
+    if (!owner) return ""
+    return accounts.some(a => a.profile===owner.profile && a.id!==owner.id) ? owner.name : owner.profile
+}
+if (typeof module !== "undefined") Object.assign(module.exports,{scoped,writable,requests,sourceLabel})

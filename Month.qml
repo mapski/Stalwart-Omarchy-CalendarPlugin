@@ -134,10 +134,12 @@ ColumnLayout {
                             model: cell.number?[]:Dates.dots(root.panel.days[cell.iso]||[])
                             Rectangle {
                                 required property string modelData
-                                width: Style.space(4)
+                                width: Style.space(cell.selected ? 6 : 4)
                                 height: width
                                 radius: width/2
-                                color: cell.selected ? Commons.Color.background : modelData || root.accent
+                                color: modelData || root.accent
+                                border.width: cell.selected ? 1 : 0
+                                border.color: Commons.Color.background
                             }
                         }
                     }

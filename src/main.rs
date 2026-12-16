@@ -2,6 +2,7 @@ mod auth;
 mod calendar;
 mod desktop;
 mod jmap;
+mod unified;
 
 use anyhow::{Context, Result, bail, ensure};
 use chrono::Local;
@@ -29,6 +30,15 @@ struct Profile {
     account: String,
     calendars: BTreeMap<String, Vec<String>>,
     method: String,
+    #[serde(default)]
+    accounts: BTreeMap<String, Account>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Account {
+    name: String,
+    enabled: bool,
+    colors: BTreeMap<String, String>,
 }
 
 fn field<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
@@ -115,7 +125,9 @@ fn login(args: &[String]) -> Result<()> {
     auth::login(&p, &method)?;
     let (mut c, _lock) = Config::read()?;
     let previous = c.profiles.insert(name.clone(), p);
-    c.active = name;
+    if c.active.is_empty() {
+        c.active = name;
+    }
     c.save()?;
     if let Some(old) = previous {
         auth::clear(&old)?;
@@ -127,40 +139,19 @@ fn login(args: &[String]) -> Result<()> {
 fn rpc(req: &Value) -> Result<Value> {
     let (mut c, _lock) = Config::read()?;
     let before = serde_json::to_vec(&c)?;
-    let op = field(req, "op")?;
     if c.profiles.is_empty() {
         return Ok(json!({"setup":true}));
     }
-    if op == "profile" {
-        let name = field(req, "profile")?;
-        ensure!(c.profiles.contains_key(name), "Unknown profile");
-        c.active = name.into();
-    }
-    let names: Vec<_> = c.profiles.keys().cloned().collect();
-    let p = c.profiles.get_mut(&c.active).context("Select a profile")?;
-    if !matches!(op, "sync" | "profile") {
-        ensure!(
-            req["profile"] == c.active && req["key"] == p.key && req["account"] == p.account,
-            "Account changed. Refresh first."
-        );
-    }
-    let client = match auth::connect(p) {
-        Ok(client) => client,
-        Err(e) if op == "sync" => {
-            return Ok(
-                json!({"error":e.to_string(),"profiles":names,"profile":c.active,"webmail":p.webmail}),
-            );
-        }
-        Err(e) => return Err(e),
-    };
-    let mut out = calendar::run(&client, p, req)?;
-    out["profiles"] = json!(names);
-    out["profile"] = json!(c.active);
-    out["key"] = json!(p.key);
-    out["method"] = json!(p.method);
-    out["webmail"] = json!(p.webmail);
+    let out = unified::run(&mut c, req, auth::connect)?;
     if before != serde_json::to_vec(&c)? {
-        c.save()?;
+        match c.save() {
+            Err(_) if out["written"] == true => {
+                return Ok(
+                    json!({"written":true,"error":"Change accepted. Local settings could not be saved. Refresh."}),
+                );
+            }
+            result => result?,
+        }
     }
     Ok(out)
 }
@@ -203,10 +194,21 @@ fn main() -> Result<()> {
                     if let Some(msg) = v["error"].as_str() {
                         bail!("{msg}")
                     }
+                    let accounts = v["accounts"].as_array().context("No accounts")?;
+                    let failed = accounts.iter().filter(|a| a["error"].is_string()).count();
+                    ensure!(
+                        failed == 0,
+                        "{failed} accounts unavailable. Open Calendars for details."
+                    );
+                    let enabled = accounts.iter().filter(|a| a["enabled"] == true).count();
+                    ensure!(enabled > 0, "Enable an account first");
                     println!(
-                        "Calendar access verified. {} accounts, {} calendars, {} occurrences.",
-                        v["accounts"].as_array().map_or(0, Vec::len),
-                        v["calendars"].as_array().map_or(0, Vec::len),
+                        "Calendar access verified. {} active accounts, {} calendars, {} occurrences.",
+                        enabled,
+                        accounts
+                            .iter()
+                            .map(|a| a["calendars"].as_array().map_or(0, Vec::len))
+                            .sum::<usize>(),
                         v["events"].as_array().map_or(0, Vec::len)
                     );
                     return Ok(());

@@ -34,7 +34,7 @@ ColumnLayout {
             width: scroll.width
             spacing: Style.space(13)
             Ink {
-                text: "●  "+(root.e.name || "")
+                text: "●  "+[root.e.name,root.e.owner && root.e.owner.name].filter(Boolean).join("  ·  ")
                 color: root.e.color || Commons.Color.accent
                 font.bold: true
                 width: parent.width
@@ -125,8 +125,8 @@ ColumnLayout {
                     text: root.words.t("confirm")
                     enabled: root.panel.hasAccess
                     primary: true
-                    onClicked: root.panel.run(root.ask==="remove"?"remove":"reply",
-                        {id:root.e.id,confirmed:true,response:root.ask,meeting:root.e.meeting})
+                    onClicked: root.panel.act(root.ask==="remove"?"remove":"reply",root.e.owner,
+                        {id:root.e.id,calendar:root.e.calendar,confirmed:true,response:root.ask,meeting:root.e.meeting})
                 }
                 Action { text:root.words.t("cancel"); onClicked:root.ask="" }
             }

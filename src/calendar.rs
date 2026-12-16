@@ -1,19 +1,16 @@
-use crate::{
-    Profile, field,
-    jmap::{CAL, Client, Jmap},
-};
+use crate::{Profile, field, jmap::Jmap};
 use anyhow::{Context, Result, bail, ensure};
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, NaiveDateTime};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use url::Url;
 
-const MAX_EVENTS: usize = 2048;
+pub const MAX_EVENTS: usize = 2048;
 
 fn list(v: &Value) -> Result<&Vec<Value>> {
     v["list"].as_array().context("Expected JMAP list")
 }
-fn display(v: &Value, max: usize) -> String {
+pub fn display(v: &Value, max: usize) -> String {
     v.as_str()
         .unwrap_or_default()
         .chars()
@@ -26,9 +23,12 @@ fn id(v: &Value) -> Result<&str> {
     ensure!(s.len() <= 512, "Invalid identifier");
     Ok(s)
 }
-fn color(v: &Value) -> String {
+pub fn valid_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|c| c.is_ascii_hexdigit())
+}
+pub fn color(v: &Value) -> String {
     let s = v.as_str().unwrap_or_default();
-    if s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|c| c.is_ascii_hexdigit()) {
+    if valid_color(s) {
         s.into()
     } else {
         String::new()
@@ -40,39 +40,15 @@ fn date(v: &str) -> Result<NaiveDate> {
     Ok(d)
 }
 
-pub fn run(client: &Client, p: &mut Profile, req: &Value) -> Result<Value> {
-    let s = &client.session;
-    let accounts: Vec<_> = s["accounts"]
-        .as_object()
-        .context("Missing accounts")?
-        .iter()
-        .filter(|(k, v)| k.len() <= 256 && v["accountCapabilities"][CAL].is_object())
-        .take(128)
-        .map(|(k, v)| json!({"id":k,"name":display(&v["name"],96)}))
-        .collect();
+pub fn run(
+    client: &impl Jmap,
+    p: &mut Profile,
+    account: &str,
+    read_only: bool,
+    req: &Value,
+    batch: usize,
+) -> Result<Value> {
     let op = field(req, "op")?;
-    let primary = s["primaryAccounts"][CAL].as_str().unwrap_or_default();
-    let candidate = if op == "account" {
-        field(req, "target")?
-    } else if p.account.is_empty() {
-        primary
-    } else {
-        &p.account
-    };
-    let chosen = accounts.iter().find(|a| a["id"] == candidate);
-    ensure!(
-        chosen.is_some() || op == "sync" || op == "profile",
-        "Account unavailable"
-    );
-    p.account = field(
-        chosen
-            .or_else(|| accounts.first())
-            .context("No calendar account")?,
-        "id",
-    )?
-    .into();
-    let account = &p.account;
-    let read_only = s["accounts"][account]["isReadOnly"] == true;
     let zone =
         iana_time_zone::get_timezone().map_err(|_| anyhow::anyhow!("Set a system time zone"))?;
     let raw=client.call("Calendar/get",json!({"accountId":account,"properties":["id","name","color","isDefault","isSubscribed","isVisible","myRights"]}))?;
@@ -117,12 +93,24 @@ pub fn run(client: &Client, p: &mut Profile, req: &Value) -> Result<Value> {
         .collect::<Result<_>>()?;
     ensure!(ids.len() <= 32, "Select at most 32 calendars");
     if op == "select" {
+        ensure!(
+            ids.len()
+                == req["selected"]
+                    .as_array()
+                    .context("Select calendars")?
+                    .len(),
+            "Calendar selection changed. Refresh first."
+        );
         p.calendars
-            .insert(account.clone(), ids.iter().map(|s| s.to_string()).collect());
+            .insert(account.into(), ids.iter().map(|s| s.to_string()).collect());
     }
-    let identities = client
-        .call("ParticipantIdentity/get", json!({"accountId":account}))
-        .ok();
+    let identities = if ids.is_empty() || read_only {
+        None
+    } else {
+        client
+            .call("ParticipantIdentity/get", json!({"accountId":account}))
+            .ok()
+    };
     let addresses: Vec<_> = identities
         .as_ref()
         .and_then(|v| list(v).ok())
@@ -155,20 +143,21 @@ pub fn run(client: &Client, p: &mut Profile, req: &Value) -> Result<Value> {
             change(client, &ctx, req)?;
             true
         }
-        "sync" | "profile" | "account" | "select" => false,
+        "sync" | "select" => false,
         _ => bail!("Unknown operation"),
     };
-    let snapshot = fetch(client, &ctx, &ids, from, client.batch());
+    let snapshot = fetch(client, &ctx, &ids, from, batch);
     if written && snapshot.is_err() {
         return Ok(
             json!({"error":"Change accepted. Refresh to see the latest calendar.","written":true}),
         );
     }
     let (events, state) = snapshot?;
-    Ok(
-        json!({"accounts":accounts,"account":account,"calendars":calendars,"events":events,"state":state,
-        "sender":sender.strip_prefix("mailto:").unwrap_or(&sender),"zone":zone,"written":written}),
-    )
+    let mut result = json!({"state":state,
+        "sender":sender.strip_prefix("mailto:").unwrap_or(&sender),"zone":zone,"written":written});
+    result["calendars"] = Value::Array(calendars);
+    result["events"] = Value::Array(events);
+    Ok(result)
 }
 
 struct ContextData<'a> {
@@ -235,13 +224,6 @@ fn fetch(
             }
         }
     }
-    events.sort_by_key(|e| {
-        (
-            e["day"].as_str().unwrap_or_default().to_owned(),
-            e["allDay"] != true,
-            e["start"].as_i64(),
-        )
-    });
     Ok((events, state))
 }
 
@@ -446,6 +428,12 @@ fn create(ctx: &ContextData, req: &Value) -> Result<Value> {
 fn change(api: &impl Jmap, ctx: &ContextData, req: &Value) -> Result<()> {
     let op = field(req, "op")?;
     let mut args = if op == "create" {
+        if req["guests"].as_str().is_some_and(|s| !s.trim().is_empty()) {
+            ensure!(
+                req["sender"] == ctx.sender.strip_prefix("mailto:").unwrap_or(ctx.sender),
+                "Sender changed. Review the invitation again."
+            );
+        }
         create(ctx, req)?
     } else {
         let key = field(req, "id")?;
@@ -461,6 +449,10 @@ fn change(api: &impl Jmap, ctx: &ContextData, req: &Value) -> Result<()> {
             .filter(|r| r["id"] == key)
             .context("Event no longer available")?;
         let e = event(ctx, raw)?.context("Calendar selection changed")?;
+        ensure!(
+            e["calendar"] == field(req, "calendar")?,
+            "Calendar changed. Refresh first."
+        );
         let mut args = json!({"accountId":ctx.account,"ifInState":state});
         if op == "remove" {
             ensure!(
@@ -640,8 +632,7 @@ mod tests {
             );
             json!({"updated":{"event":null}})
         });
-        let req =
-            json!({"op":"reply","id":"event","state":"v","confirmed":true,"response":"tentative"});
+        let req = json!({"op":"reply","id":"event","calendar":"work","state":"v","confirmed":true,"response":"tentative"});
         assert!(change(&api, &context(&[book()], &[]), &req).is_err());
         change(
             &api,
