@@ -34,7 +34,9 @@ The target is Omarchy 4.5.x and 4.6.x using the built-in bar. This version was r
 
 Use Git, stable Rust with Cargo, a C/C++ build toolchain, CMake and the Arch `libsecret` package for `secret-tool`. Unlock a Secret Service keyring such as GNOME Keyring. The browser login uses `xdg-open`. Omarchy supplies the terminal and web app launchers. For development checks, install Node.js, Clippy, rustfmt and Qt’s `qmllint`.
 
-Use an account with access to this repository. Review the checkout before running the local build. Cargo uses the committed lockfile and builds in the user cache, outside the watched plugin directory.
+The repository is public. Review the source before enabling the plugin. If you want to replace the built-in clock, confirm the download and **decline the prompt to enable it immediately**. The replacement step below puts the new clock in the original slot.
+
+Build the helper locally after installation. Cargo uses the committed lockfile and builds in the user cache, outside the watched plugin directory. The build installs the helper at `~/.local/bin/stalwart-calendar`. No root access is required.
 
 ```bash
 omarchy plugin add https://github.com/mapski/Stalwart-Omarchy-CalendarPlugin.git
@@ -104,11 +106,11 @@ The helper supports up to 32 selected calendars per account and 2,048 displayed 
 
 ## Update or remove
 
-After `omarchy plugin update`, review the changes, run `./tools/build` in the plugin checkout and run `omarchy-shell shell reloadPlugins`. If the shell still shows the previous panel, sign out and back in to clear cached QML. Reapply `replace-clock` if an Omarchy update changes the Clock menu.
+After `omarchy plugin update io.github.mapski.stalwart-calendar`, review the changes, run `./tools/build` in the plugin checkout and run `omarchy-shell shell reloadPlugins`. If the shell still shows the previous panel, sign out and back in to clear cached QML. Reapply `replace-clock` if an Omarchy update changes the Clock menu.
 
 When upgrading from 0.1, the previous active sign-in remains the default. Each saved login starts with its previously selected JMAP account and calendar choices. Review **Calendars** to hide any you prefer to keep separate.
 
-To remove a saved login, substitute its local profile name for `Personal`. Also revoke the connected app or device password in Stalwart if retiring the device. Restore the clock before removing the checkout.
+To remove a saved login, substitute its local profile name for `Personal`. Repeat for each profile you want to disconnect. Also revoke the connected app or device password in Stalwart if retiring the device. Run `restore-clock` only if you previously used `replace-clock`. Otherwise remove the widget from its bar slot before removing the checkout.
 
 ```bash
 ~/.local/bin/stalwart-calendar forget Personal
