@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export CARGO_TARGET_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/io.github.mapski.stalwart-calendar/build"
+cargo build --release --locked
+install -Dm755 "$CARGO_TARGET_DIR/release/stalwart-calendar" "$HOME/.local/bin/stalwart-calendar"

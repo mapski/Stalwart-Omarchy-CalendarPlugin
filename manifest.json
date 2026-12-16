@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.mapski.stalwart-calendar",
+  "name": "Stalwart Calendar",
+  "version": "0.1.0",
+  "author": "mapski",
+  "license": "MIT",
+  "description": "A clock, seven-day agenda and meeting invitations synced directly with Stalwart over JMAP.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Stalwart Calendar",
+    "description": "Month, agenda and invitations for Stalwart and Bulwark.",
+    "category": "Time",
+    "allowMultiple": false,
+    "defaultSection": "centerEnd",
+    "defaults": { "format": "dddd HH:mm", "verticalFormat": "HH\n—\nmm", "autoRefresh": true, "demoMode": false },
+    "schema": [
+      { "key": "format", "type": "string", "label": "Clock format" },
+      { "key": "verticalFormat", "type": "string", "label": "Vertical clock format" },
+      { "key": "autoRefresh", "type": "boolean", "label": "Refresh every minute while browsing" },
+      { "key": "demoMode", "type": "boolean", "label": "Preview with sample events" }
+    ]
+  }
+}

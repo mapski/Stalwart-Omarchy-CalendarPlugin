@@ -1,0 +1,117 @@
+# Stalwart Calendar for Omarchy
+
+Click the clock to see the month and the next seven days. Pick a date to move the agenda, open an invitation to reply, or add an event without leaving the bar.
+
+![Month grid and seven-day agenda in the Omarchy shell](preview.png)
+
+*Captured in the running Omarchy shell with synthetic appointments. Preview mode disables network calls and writes.*
+
+## What you can do
+
+- **Keep your clock.** Choose 12-hour or 24-hour time, with or without seconds, weekday, date, ISO week or a stacked vertical layout. The panel follows your theme, language settings and motion preferences.
+- **See several calendars together.** Select a saved sign-in, choose a JMAP account, then check the calendars to include. Each account remembers its selection. Read-only calendars stay off the event creation form.
+- **Plan a week.** Calendar dots show which days have events. The agenda includes all-day appointments, overnight events and recurring occurrences. Stalwart expands recurrences in the local time zone.
+- **Schedule a meeting.** Enter guest addresses and review the invitation before sending. Open a meeting to accept, tentatively accept or decline. A Join button appears for HTTPS conference links in the event’s virtual locations.
+- **Make changes safely.** Remove a single event or confirm an organizer cancellation. The helper checks access and the server’s state before a change. Refresh if someone else has changed the calendar.
+
+| Answer an invitation | Choose the calendars to show |
+| --- | --- |
+| ![Meeting request with organizer and RSVP actions](docs/meeting.png) | ![Sign-in, account and multi-calendar picker](docs/calendars.png) |
+
+## Install
+
+The target is Omarchy 4.5.x and 4.6.x using the built-in bar. This version was run on Omarchy 4.6.1, Qt 6.12.1 and Hyprland 0.57.2. The 4.5.0 shell was checked statically and its menu was tested with isolated settings. No second Quickshell instance is needed.
+
+### Dependencies
+
+Use Git, stable Rust with Cargo, a C/C++ build toolchain, CMake and the Arch `libsecret` package for `secret-tool`. Unlock a Secret Service keyring such as GNOME Keyring. The browser login uses `xdg-open`. Omarchy supplies the terminal and web app launchers. For development checks, install Node.js, Clippy, rustfmt and Qt’s `qmllint`.
+
+Use an account with access to this repository. Review the checkout before running the local build. Cargo uses the committed lockfile and builds in the user cache, outside the watched plugin directory.
+
+```bash
+omarchy plugin add https://github.com/mapski/Stalwart-Omarchy-CalendarPlugin.git
+cd ~/.config/omarchy/plugins/io.github.mapski.stalwart-calendar
+./tools/build
+omarchy plugin validate "$PWD"
+omarchy-shell shell rescanPlugins
+```
+
+### Replace the built-in clock
+
+Run this with the built-in clock still on your bar. It preserves the position and format, adapts the Clock menu and routes **Super + Ctrl + Alt + D** to the plugin. It backs up the affected files in `~/.config/stalwart-calendar/before-*` and prints the path.
+
+```bash
+~/.local/bin/stalwart-calendar replace-clock
+omarchy-shell shell reloadConfig
+hyprctl reload
+hyprctl configerrors
+```
+
+The automatic setup expects the standard user `shell.json`, menu extension and Hyprland Lua bindings. If you manage linked dotfiles or already override these shortcuts, edit your own configuration instead. Set the center clock entry’s `id` to `io.github.mapski.stalwart-calendar` and retain its other keys. A plain plugin enable puts it beside the clock.
+
+### Connect to Stalwart
+
+Open the clock, then **Calendars → Add account**. The first connection opens the method chooser directly. Pick a short local profile name, your Stalwart HTTPS origin (for example `https://mail.example.org`) and optionally the Bulwark webmail origin. Use a different profile name for each login. Reusing a name replaces its local sign-in.
+
+- **Browser sign-in** requests only `urn:ietf:params:oauth:scope:calendars` through [Stalwart’s device flow](https://stalw.art/docs/auth/oauth/authorization/). Verify the displayed code and approve calendar access in your browser. This uses your usual interactive login and MFA.
+- **App password** uses [a separate device credential](https://stalw.art/docs/auth/authentication/app-password/) under **Account → Credentials → App Passwords**. Enter your account name and the new app password in the masked local prompt. Restrict permissions on the server. The default can inherit account permissions and bypass the interactive second factor. Keep your phone’s credential separate.
+
+Reopen the clock to load the account. A terminal check prints counts without event names.
+
+```bash
+~/.local/bin/stalwart-calendar check
+```
+
+## Usage
+
+| Control | What it does |
+| --- | --- |
+| Left-click the clock or **Super + Ctrl + Alt + D** | Open or close the calendar |
+| Right-click the clock | Cycle through the available clock formats |
+| Middle-click the clock | Open the system time zone picker |
+| **Display** | Preview clock formats and change the first weekday or automatic refresh |
+| **W** or the week-number heading | Switch between Sunday and Monday |
+| Left / Right, **[** / **]**, or scroll over the grid | Move one month |
+| Up / Down or **{** / **}** | Move one year |
+| **T** or Enter | Return to today |
+| **N**, **C**, **R** | New event, calendars, refresh |
+| Tab / Shift + Tab in the agenda | Move between bar panels |
+| Escape | Go back or dismiss the panel |
+
+![Display controls showing the built-in time and date formats](docs/display.png)
+
+Double-click the year bar to open Display. A birth year and life expectancy enable the optional life progress bar. Double-click that bar to clear it. Event times follow the bar’s 12/24-hour preference. New timed events use a 24-hour start and a duration in minutes.
+
+## Sync and privacy
+
+The widget runs in `omarchy-shell`. A short-lived Rust process connects directly to the [Stalwart calendar API](https://stalw.art/docs/collaboration/calendar/). It reads a 49-day window covering the month grid and agenda, on open, after a write, on refresh and once a minute while browsing. Disable periodic refresh in Display. Closing the panel stops polling. There is no separate calendar daemon or disk cache of events.
+
+Each request uses verified HTTPS. The JMAP session and OAuth endpoints must stay on the configured Stalwart origin. Secrets stay in Secret Service. Profile names, origins and calendar IDs are stored in the user configuration directory. The panel receives event details through a local process pipe. As with all Omarchy plugins, installed shell code runs with your user permissions.
+
+**Requests** lists pending invitations for the displayed seven days. Stalwart handles [scheduling mail](https://stalw.art/docs/collaboration/scheduling/) once per operation. A successful save confirms the calendar change. Guest delivery depends on the server. Use **Bulwark** for invitations still only in your mailbox, editing series, deleting recurring or multi-calendar events, and moderator controls. The button opens the selected date in the web app, which has its own sign-in and account selection. Calendar-only access does not read mail.
+
+The helper supports up to 32 selected calendars and 2,048 occurrences per window. Large responses, errors and conflicts are surfaced in the panel. Refresh before retrying an uncertain write. No offline changes are queued.
+
+## Update or remove
+
+After `omarchy plugin update`, review the changes, run `./tools/build` in the plugin checkout and run `omarchy-shell shell reloadPlugins`. Reapply `replace-clock` if an Omarchy update changes the Clock menu.
+
+To remove a saved login, substitute its local profile name for `Personal`. Also revoke the connected app or device password in Stalwart if retiring the device. Restore the clock before removing the checkout.
+
+```bash
+~/.local/bin/stalwart-calendar forget Personal
+~/.local/bin/stalwart-calendar restore-clock
+omarchy-shell shell reloadConfig
+hyprctl reload
+hyprctl configerrors
+omarchy plugin remove io.github.mapski.stalwart-calendar
+rm -f ~/.local/bin/stalwart-calendar
+```
+
+Backups and build artifacts remain in the user configuration and cache directories. Removing the plugin does not delete server calendars.
+
+## Development
+
+Run `./tools/check` for the Rust tests, date and rendering safeguards, manifest validation and strict QML lint. The script exposes the shell’s runtime `qs` import namespace in a temporary directory outside the checkout.
+
+See the [design and source notes](docs/DESIGN.md) for the API choices and references. Released under the [MIT license](LICENSE).
