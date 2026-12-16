@@ -1,6 +1,6 @@
 # Stalwart Calendar for Omarchy
 
-**v0.2.0** brings your Stalwart accounts together in one month view, a seven-day agenda and a single list of meeting requests. Click the clock, pick a date and see where your calendars overlap.
+**v0.2.1** brings your Stalwart accounts together in one month view, a seven-day agenda and a single list of meeting requests. Click the clock, pick a date and see where your calendars overlap.
 
 ![Month grid and seven-day agenda in the Omarchy shell](preview.png)
 
@@ -47,6 +47,8 @@ omarchy-shell shell rescanPlugins
 ```
 
 ### Replace the built-in clock
+
+Version 0.2.1 fixes a privacy issue in `replace-clock` and `restore-clock`. Rebuild the helper before using either command. Each temporary copy starts with owner-only access. The helper preserves the original file permissions on replacement and removes the temporary copy if a step fails.
 
 Run this with the built-in clock still on your bar. It preserves the position and format, adapts the Clock menu and routes **Super + Ctrl + Alt + D** to the plugin. It backs up the affected files in `~/.config/stalwart-calendar/before-*` and prints the path.
 

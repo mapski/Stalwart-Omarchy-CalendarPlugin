@@ -1,4 +1,4 @@
-# Stalwart Calendar · v0.2.0
+# Stalwart Calendar · v0.2.1
 
 A click on the center clock should answer three questions. What happens next? Which days are busy? Do I owe anyone a reply?
 

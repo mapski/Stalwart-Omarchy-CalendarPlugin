@@ -5,7 +5,8 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
     env, fs,
-    os::unix::fs::PermissionsExt,
+    io::{self, Write},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
@@ -110,18 +111,50 @@ fn swap(layout: &mut Value, install: bool) -> Result<()> {
     Ok(())
 }
 
+struct PendingFile {
+    path: PathBuf,
+    file: fs::File,
+    committed: bool,
+}
+
+impl PendingFile {
+    fn create(path: PathBuf) -> io::Result<Self> {
+        // Acquire the name exclusively before taking responsibility for cleanup.
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        Ok(Self {
+            path,
+            file,
+            committed: false,
+        })
+    }
+
+    fn commit(mut self, target: &Path, permissions: fs::Permissions) -> io::Result<()> {
+        self.file.sync_all()?;
+        self.file.set_permissions(permissions)?;
+        fs::rename(&self.path, target)?;
+        self.committed = true;
+        Ok(())
+    }
+}
+
+impl Drop for PendingFile {
+    fn drop(&mut self) {
+        if !self.committed {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
 fn write(path: &Path, bytes: &[u8]) -> Result<()> {
-    ensure!(!path.is_symlink(), "Refusing to replace a symbolic link");
-    fs::create_dir_all(path.parent().context("Invalid path")?)?;
-    let temp = path.with_extension(uuid::Uuid::new_v4().to_string());
-    fs::write(&temp, bytes)?;
-    fs::set_permissions(
-        &temp,
-        fs::metadata(path)
-            .map(|m| m.permissions())
-            .unwrap_or_else(|_| fs::Permissions::from_mode(0o600)),
-    )?;
-    fs::rename(temp, path)?;
+    let original = path.symlink_metadata()?;
+    ensure!(original.is_file(), "Expected a regular configuration file");
+    let mut temp = PendingFile::create(path.with_extension(uuid::Uuid::new_v4().to_string()))?;
+    temp.file.write_all(bytes)?;
+    temp.commit(path, original.permissions())?;
     Ok(())
 }
 
@@ -169,6 +202,82 @@ pub fn apply(install: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
+
+    struct TestDir(PathBuf);
+
+    impl TestDir {
+        fn new() -> Self {
+            let path = env::temp_dir().join(format!("stalwart-clock-{}", uuid::Uuid::new_v4()));
+            fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).unwrap();
+        }
+    }
+
+    #[test]
+    fn partial_write_is_private_and_removed_on_drop() -> Result<()> {
+        let dir = TestDir::new();
+        let path = dir.0.join("partial");
+        {
+            let mut temp = PendingFile::create(path.clone())?;
+            assert_eq!(path.metadata()?.permissions().mode() & 0o777, 0o600);
+            temp.file.write_all(b"partial settings")?;
+            assert_eq!(path.metadata()?.permissions().mode() & 0o777, 0o600);
+        }
+        assert!(!path.try_exists()?);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_rename_removes_staged_copy() -> Result<()> {
+        let dir = TestDir::new();
+        let path = dir.0.join("pending");
+        let mut temp = PendingFile::create(path.clone())?;
+        temp.file.write_all(b"settings")?;
+        assert!(
+            temp.commit(&dir.0, fs::Permissions::from_mode(0o600))
+                .is_err()
+        );
+        assert!(!path.try_exists()?);
+        Ok(())
+    }
+
+    #[test]
+    fn collision_and_symlink_leave_existing_files_alone() -> Result<()> {
+        let dir = TestDir::new();
+        let path = dir.0.join("settings");
+        let link = dir.0.join("link");
+        fs::write(&path, b"original")?;
+        symlink(&path, &link)?;
+        assert!(PendingFile::create(path.clone()).is_err());
+        assert!(PendingFile::create(link.clone()).is_err());
+        assert!(write(&link, b"changed").is_err());
+        assert!(link.is_symlink());
+        assert_eq!(fs::read(&path)?, b"original");
+        Ok(())
+    }
+
+    #[test]
+    fn successful_replace_preserves_permissions() -> Result<()> {
+        let dir = TestDir::new();
+        let path = dir.0.join("settings");
+        fs::write(&path, b"original")?;
+        for mode in [0o600, 0o640, 0o644] {
+            fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
+            write(&path, b"updated")?;
+            assert_eq!(fs::read(&path)?, b"updated");
+            assert_eq!(path.metadata()?.permissions().mode() & 0o777, mode);
+            assert_eq!(dir.0.read_dir()?.count(), 1);
+        }
+        Ok(())
+    }
+
     #[test]
     fn reversible_layout() {
         let original = json!({"bar":{"layout":{"center":[{"id":CLOCK,"format":"HH:mm"}],"left":[{"id":"another"}]}}});

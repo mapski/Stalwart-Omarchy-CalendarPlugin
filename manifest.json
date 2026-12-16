@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.mapski.stalwart-calendar",
   "name": "Stalwart Calendar",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "mapski",
   "license": "MIT",
   "description": "A clock, unified colour-coded agenda and invitations across Stalwart accounts over JMAP.",
